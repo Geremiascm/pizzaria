@@ -29,6 +29,7 @@ const verify = (pw, h) => { if (!h) return false; const [s, x] = h.split(':'); c
 const sign = p => { const b = Buffer.from(JSON.stringify(p)).toString('base64url'); return b + '.' + crypto.createHmac('sha256', SECRET).update(b).digest('base64url'); };
 const unsign = t => { if (!t || typeof t !== 'string') return null; const [b, s] = t.split('.'); if (!b || !s) return null; const e = crypto.createHmac('sha256', SECRET).update(b).digest('base64url'); if (e.length !== s.length || !crypto.timingSafeEqual(Buffer.from(e), Buffer.from(s))) return null; try { const p = JSON.parse(Buffer.from(b, 'base64url').toString()); return p.e > Date.now() ? p : null; } catch { return null; } };
 const issue = (role, id, name) => sign({ r: role, i: id, n: name || '', e: Date.now() + 30 * 864e5 });
+const yesterday = () => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(Date.now() - 864e5));
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date());
 const hhmm = () => new Intl.DateTimeFormat('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).format(new Date());
 const hits = new Map();
@@ -134,7 +135,7 @@ async function api(req, res, url) {
     const q = url.searchParams, cv = +q.get('cv') || 0, ov = +q.get('ov') || 0, out = { cv: CV, ov: OV, today: today() };
     if (cv !== CV) out.cfg = publicCfg(getCfg(), role);
     if (staff) {
-      const rows = role === 'owner' ? db.prepare('SELECT * FROM orders WHERE upd>? ORDER BY id').all(ov) : db.prepare('SELECT * FROM orders WHERE upd>? AND date=? ORDER BY id').all(ov, today());
+      const rows = role === 'owner' ? db.prepare('SELECT * FROM orders WHERE upd>? ORDER BY id').all(ov) : db.prepare("SELECT * FROM orders WHERE upd>? AND (date>=? OR json_extract(json,'$.status')<4 OR (json_extract(json,'$.type')='Mesa' AND json_extract(json,'$.tablePaid')=0)) ORDER BY id").all(ov, yesterday());
       out.orders = rows.map(rowOrder);
     }
     const mine = String(q.get('mine') || '').split(',').filter(Boolean).slice(0, 20), my = [];
