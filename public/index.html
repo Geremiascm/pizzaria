@@ -390,6 +390,33 @@ const STEPS = [
   {t:'Entregue', d:'Bom apetite!'},
 ];
 const REMAIN = [45,40,15,10,0];
+const WA_DEF = {
+  novo:'Olá, {nome}! Recebemos o seu pedido #{pedido} na {loja}. Vamos avisar por aqui a cada etapa.',
+  prep:'{nome}, o seu pedido #{pedido} já está em preparo. Já já sai do forno! 🍕',
+  pronto:'{nome}, a sua pizza do pedido #{pedido} está pronta!',
+  saiu:'{nome}, o seu pedido #{pedido} saiu para entrega e deve chegar em cerca de {tempo} minutos (por volta das {hora}).',
+  retirar:'{nome}, o seu pedido #{pedido} está pronto para retirar no balcão. Pode vir buscar!',
+  entregue:'{nome}, o pedido #{pedido} foi finalizado. Bom apetite e obrigado por pedir na {loja}! 🍕'
+};
+const WA_KEYS = [['novo','Pedido recebido'],['prep','Em preparo'],['pronto','Pizza pronta'],['saiu','Saiu para entrega'],['retirar','Pronto para retirar no balcão'],['entregue','Pedido finalizado']];
+const WA_LBL = {novo:'Avisar: pedido recebido', prep:'Avisar: em preparo', pronto:'Avisar: pizza pronta', saiu:'Avisar: saiu para entrega', retirar:'Avisar: pronto para retirar', entregue:'Avisar: pedido finalizado'};
+const etaOf = b => { const m = state.conf && state.conf.eta && state.conf.eta[b]; return m>0 ? m : 15; };
+const etaRaw = o => Math.ceil((o.etaAt - Date.now())/60000);
+const etaText = o => { if(o.status===3 && o.etaAt && (o.type||'Entrega')==='Entrega'){ const m = etaRaw(o); return m<=0 ? 'Chegando' : m+' min'; } return REMAIN[o.status]+' min'; };
+function etaStamp(mid, dep){
+  const os = routeOf(mid).map(byId).filter(Boolean), now = Date.now(), extra = +state.conf.etaStop || 0; let mx = 0;
+  os.forEach((o,k) => { mx = Math.max(mx, etaOf(o.bairro)); if(dep.includes(o)){ o.etaMin = mx + k*extra; o.etaAt = now + o.etaMin*60000; } });
+}
+setInterval(() => { if(typeof state!=='undefined' && state.screen==='track' && state.my && state.my.status===3 && state.my.etaAt) render(); }, 30000);
+const tplOf = k => (state.conf.waTpl && state.conf.waTpl[k]) || WA_DEF[k];
+const waKey = o => { const t = o.type||'Entrega'; if(t==='Mesa') return ''; return (t==='Retirada' ? ['novo','prep','pronto','retirar','entregue'] : ['novo','prep','pronto','saiu','entregue'])[o.status] || ''; };
+function waText(o){
+  const k = waKey(o), min = o.etaAt ? Math.max(1, etaRaw(o)) : etaOf(o.bairro), hh = new Date(o.etaAt || (Date.now()+min*60000));
+  const v = {nome:String(o.who||'').split(' ')[0]||'cliente', pedido:o.id, loja:state.shop.name, tempo:min, hora:String(hh.getHours()).padStart(2,'0')+':'+String(hh.getMinutes()).padStart(2,'0')};
+  return tplOf(k).replace(/\{(\w+)\}/g, (m,x) => x in v ? v[x] : m);
+}
+function waLink(o){ let n = String(o.phone||'').replace(/\D/g,''); if(n.length<=11) n = '55'+n; return 'https://wa.me/'+n+'?text='+encodeURIComponent(waText(o)); }
+const waBtn = o => { const k = waKey(o); if(!o.phone || !k) return ''; const sent = (state.waSent||{})[o.id+':'+o.status]; return `<a class="btn ghost small" style="text-decoration:none" href="${waLink(o)}" target="_blank" rel="noopener" data-act="wasent" data-id="${o.id}">${sent?'✓ Avisado · avisar de novo':esc(WA_LBL[k])}</a>`; };
 const NEXT = ['Aceitar e imprimir','Marcar pronto','Saiu para entrega','Marcar como entregue'];
 const API = {on:false, tok:{}, mine:[], cv:0, ov:0, hasOwner:false, lastCfg:'', pend:{}, snap:{}, first:true};
 let sizeSeq = 0, itemSeq = 0;
@@ -1370,7 +1397,7 @@ function screenTrack(){
   if(!o) return `<div class="head"><button class="back" data-act="go" data-to="menu">‹</button><h1>Acompanhar</h1></div><div class="card sum">Você ainda não fez um pedido.</div>`;
   const s = o.status, pct = [8,30,55,82,100][s];
   let h = `<div class="head"><button class="back" data-act="go" data-to="menu" aria-label="Voltar">‹</button><div><h1>Pedido #${o.id}</h1>${openLine()}</div></div>`;
-  h += `<div class="card eta">${o.art?`<div class="${s===1?'spin':''}" style="width:76px;flex:none">${o.art}</div>`:''}<div style="flex:1;min-width:0"><small class="note">${s===4?'Pedido finalizado':'Chega em cerca de'}</small><br><strong class="num">${s===4?'Entregue':REMAIN[s]+' min'}</strong><div class="road"><i style="width:${pct}%"></i></div></div></div>`;
+  h += `<div class="card eta">${o.art?`<div class="${s===1?'spin':''}" style="width:76px;flex:none">${o.art}</div>`:''}<div style="flex:1;min-width:0"><small class="note">${s===4?'Pedido finalizado':(etaText(o)==='Chegando'?'O motoboy está':'Chega em cerca de')}</small><br><strong class="num">${s===4?'Entregue':etaText(o)}</strong><div class="road"><i style="width:${pct}%"></i></div></div></div>`;
   h += `<ul class="card steps">${stepsFor(o).map((st,i)=>{
     const lg = o.log.find(l=>l.s===i);
     return `<li class="${i<s?'done':i===s?'now':''}"><i></i><div>${st.t}<small>${st.d}</small></div><span class="note num">${lg?lg.time:''}</span></li>`;
@@ -1416,7 +1443,7 @@ function buckets(){
 function ordersList(f){
   const B = buckets(), set = f==='ped'?B.ped : f==='agd'?B.agd : f==='coz'?[...B.fazendo,...B.prontas] : f==='rota'?B.rota : f==='balcao'?B.balcao : f==='mesa'?B.mesa : f==='ontem'?yestList() : state.orders;
   if(!set.length) return `<div class="card split"><span class="note">Nenhum pedido aqui agora.</span></div>`;
-  return `<div class="list">${[...set].sort((a,b)=>b.id-a.id).map(o=>`<div class="card ord"><div class="t"><span class="otype ${o.type==='Mesa'?'mesa':(o.type==='Retirada'?'ret':'ent')}">${o.type==='Mesa'?'MESA '+o.table:(o.type==='Retirada'?'RETIRADA':'ENTREGA')}</span>${(f!=='ontem' && o.date && o.date!==todayISO())?`<span class="otype ret" style="font-size:14px">DE ${brDate(o.date)}</span>`:''}${o.sched?`<span class="otype ret" style="font-size:14px">AGENDADO · ${esc(o.sched)}</span>`:''}${o.type==='Mesa'&&o.status>=4&&!o.tablePaid?`<span class="otype ent" style="font-size:14px">A PAGAR NO CAIXA</span>`:''}<b>#${o.id} · ${esc(o.who)}</b><span class="st s${o.status}">${stepsFor(o)[o.status].t}</span></div><p>${esc(o.sum)}</p><p>${payBadge(o)}</p><p><b>${o.type==='Mesa'?'Mesa '+o.table:(o.type||'Entrega')}</b>${o.bairro?' · '+esc(o.bairro):''}${o.addr?' · '+esc(addrFull(o)):''}${o.moto?' · motoboy '+esc(motoName(o)):''}${o.pay==='Dinheiro'&&o.troco?` · paga com ${money(o.troco)}. <b>Levar ${money(o.change)} de troco</b>`:''}</p><div class="t"><button class="btn ghost small" data-act="comanda" data-id="${o.id}">${state.printed[o.id]?'Reimprimir comanda':'Ver comanda'}</button>${state.printed[o.id]?'<span class="tag new">Impressa</span>':''}</div><div class="t"><span class="price num">${money(o.total)} · ${o.pay}</span>${actionHTML(o)}</div>${previewHTML(o)}</div>`).join('')}</div>`;
+  return `<div class="list">${[...set].sort((a,b)=>b.id-a.id).map(o=>`<div class="card ord"><div class="t"><span class="otype ${o.type==='Mesa'?'mesa':(o.type==='Retirada'?'ret':'ent')}">${o.type==='Mesa'?'MESA '+o.table:(o.type==='Retirada'?'RETIRADA':'ENTREGA')}</span>${(f!=='ontem' && o.date && o.date!==todayISO())?`<span class="otype ret" style="font-size:14px">DE ${brDate(o.date)}</span>`:''}${o.sched?`<span class="otype ret" style="font-size:14px">AGENDADO · ${esc(o.sched)}</span>`:''}${o.type==='Mesa'&&o.status>=4&&!o.tablePaid?`<span class="otype ent" style="font-size:14px">A PAGAR NO CAIXA</span>`:''}<b>#${o.id} · ${esc(o.who)}</b><span class="st s${o.status}">${stepsFor(o)[o.status].t}</span></div><p>${esc(o.sum)}</p><p>${payBadge(o)}</p><p><b>${o.type==='Mesa'?'Mesa '+o.table:(o.type||'Entrega')}</b>${o.bairro?' · '+esc(o.bairro):''}${o.addr?' · '+esc(addrFull(o)):''}${o.moto?' · motoboy '+esc(motoName(o)):''}${o.pay==='Dinheiro'&&o.troco?` · paga com ${money(o.troco)}. <b>Levar ${money(o.change)} de troco</b>`:''}</p><div class="t"><button class="btn ghost small" data-act="comanda" data-id="${o.id}">${state.printed[o.id]?'Reimprimir comanda':'Ver comanda'}</button>${state.printed[o.id]?'<span class="tag new">Impressa</span>':''}${waBtn(o)}</div><div class="t"><span class="price num">${money(o.total)} · ${o.pay}</span>${actionHTML(o)}</div>${previewHTML(o)}</div>`).join('')}</div>`;
 }
 
 function screenStaff(){
@@ -1466,7 +1493,7 @@ function screenMoto(){
       <div>${o.phone?`<a href="tel:${esc(o.phone.replace(/[^\\d+]/g,''))}">${esc(o.phone)}</a> · `:''}<a href="${mapLink([o])}" target="_blank" rel="noopener">Abrir no mapa</a></div>
       <div class="pay">${o.paid?`<b>JÁ PAGO (${esc(o.pay)}). Não cobrar.</b>`:o.pay==='Dinheiro'?`Receber ${money(o.total)} em dinheiro${o.troco?`. Cliente paga com ${money(o.troco)}, leve ${money(o.change)} de troco`:''}`:o.pay==='Cartão'?`Cobrar ${money(o.total)} na maquininha`:`Pagamento no Pix · ${money(o.total)}`}</div>
       <p style="margin:0" class="note">${esc(o.sum)}${o.obs?' · Obs: '+esc(o.obs):''}</p>
-      <div class="row"><button class="btn ghost small" data-act="comanda" data-id="${o.id}">Ver comanda</button><button class="btn ghost small" data-act="mup" data-id="${o.id}" ${i===0?'disabled':''} aria-label="Fazer antes">▲ Antes</button><button class="btn ghost small" data-act="mdown" data-id="${o.id}" ${i===os.length-1?'disabled':''} aria-label="Fazer depois">▼ Depois</button></div>
+      <div class="row"><button class="btn ghost small" data-act="comanda" data-id="${o.id}">Ver comanda</button>${waBtn(o)}<button class="btn ghost small" data-act="mup" data-id="${o.id}" ${i===0?'disabled':''} aria-label="Fazer antes">▲ Antes</button><button class="btn ghost small" data-act="mdown" data-id="${o.id}" ${i===os.length-1?'disabled':''} aria-label="Fazer depois">▼ Depois</button></div>
       <button class="btn" data-act="mstep" data-id="${o.id}">${o.status===2?'Saí para entrega':'Marcar como entregue'}</button></div>`).join('')}</div>`;
   }
   h += `<p class="note">${done?`Você já entregou ${done} ${done>1?'pedidos':'pedido'} hoje. `:''}Você só vê as suas entregas. Vendas e outras áreas ficam com o dono.</p>`;
@@ -1583,6 +1610,7 @@ function screenOwner(){
     h += `<section class="osec"><h3>Bandeiras de cartão aceitas</h3><p>Aparecem com o logo na tela inicial do cliente, em "Formas de pagamento".</p><div class="brs">${['visa','master','elo','hiper','amex'].map(k=>`<button class="br" data-act="brand" data-k="${k}" aria-pressed="${!!cf.brandOn[k]}">${brandSVG(k)}<span>${BRANDS[k].n}</span></button>`).join('')}</div></section>`;
     h += `<section class="osec"><h3>Desconto por forma de pagamento</h3><p>${feat('roleta')?'Soma com o prêmio da roleta e v':'V'}ale sobre o valor dos itens.</p>${['Pix','Dinheiro','Cartão'].map(k=>`<div class="orow"><b>${k}</b><span class="cur pc" style="width:110px"><input class="field" type="number" min="0" max="50" step="1" value="${cf.disc[k]}" data-bind="cdisc" data-k="${k}" aria-label="Desconto no ${k}"></span></div>`).join('')}</section>`;
     h += `<section class="osec"><h3>Taxa de entrega por bairro</h3>${Object.entries(BAIRROS).map(([k,v])=>`<div class="orow"><b>${esc(k)}</b><span class="cur" style="width:110px"><input class="field" type="number" min="0" step="0.5" value="${v}" data-bind="fee" data-k="${esc(k)}" aria-label="Taxa de entrega para ${esc(k)}"></span></div>`).join('')}</section>`;
+    h += `<section class="osec"><h3>Tempo de entrega (estimativa)</h3><p>Quantos minutos o motoboy leva da pizzaria até cada bairro. Quando ele toca em "Saí para entrega", o app calcula o tempo de cada cliente pela ordem da rota e mostra a contagem regressiva no acompanhamento do pedido. É uma estimativa, não usa GPS nem trânsito.</p>${Object.keys(BAIRROS).map(k=>`<div class="orow"><b>${esc(k)}</b><span class="cur" style="width:110px"><input class="field" type="number" min="1" max="120" step="1" value="${etaOf(k)}" data-bind="etamin" data-k="${esc(k)}" aria-label="Minutos até ${esc(k)}"></span></div>`).join('')}<div class="orow"><b>Minutos a mais por parada na rota</b><span class="cur" style="width:110px"><input class="field" type="number" min="0" max="30" step="1" value="${state.conf.etaStop==null?4:state.conf.etaStop}" data-bind="etastop" aria-label="Minutos a mais por parada na rota"></span></div></section><section class="osec"><h3>Avisos ao cliente pelo WhatsApp</h3><p>O atendente e o motoboy têm um botão "Avisar" em cada pedido. Ele abre o WhatsApp já com a mensagem da etapa e o número do cliente, e basta tocar em enviar. Você pode mudar os textos abaixo. Use {nome}, {pedido}, {loja}, {tempo} e {hora}.</p>${WA_KEYS.map(([k,l])=>`<div class="ofl"><b>${l}</b><textarea class="field" rows="3" maxlength="300" data-bind="watpl" data-k="${k}" aria-label="Mensagem: ${l}">${esc(tplOf(k))}</textarea></div>`).join('')}</section>`;
     h += `<section class="osec"><h3>Receber pedidos no WhatsApp</h3><p>Com o número preenchido, o cliente vê, depois de enviar o pedido, o botão "Enviar pedido pelo WhatsApp" com tudo já escrito. É um jeito de testar com gente de verdade sem servidor. No app de verdade o pedido cai direto no painel.</p><div class="ofl"><b>WhatsApp da pizzaria</b><input class="field" type="tel" inputmode="tel" data-bind="orderwa" placeholder="(47) 99999-0000" value="${esc(cf.orderWa||'')}" aria-label="WhatsApp que recebe os pedidos"></div></section>`;
   } else if(state.ownerTab==='Roleta'){
     const r = state.roleta, ed = r.editDay, list = editList(), hasOv = ed!=='def' && !!list;
@@ -1614,7 +1642,7 @@ function screenOwner(){
 }
 
 state.shop.adm = {accent:'vinho', accentColor:'', theme:'light', bgLight:'', cardLight:'', bgDark:'', cardDark:'', inkLight:'', inkDark:''};
-Object.assign(state.conf, {sla:{prep:15,total:40}, payNow:true, payLater:true, orderWa:'', brandOn:{visa:true,master:true,elo:true,hiper:false,amex:false}}); state.sheet = null; ITEMS.forEach(normCombo); state.plan = {f:{mesa:true, sched:true, roleta:true, promos:true, notes:true,dash:true}}; state.pay = ''; state.payWhen = ''; state.seenNew = {}; state.seenReady = {}; state.sfilter = 'ped'; state.orders.forEach(o => { if(o.type==='Mesa' && o.tablePaid===undefined) o.tablePaid = !o.mine; }); state.added = null;
+Object.assign(state.conf, {sla:{prep:15,total:40}, eta:{'Centro':8,'Victor Konder':10,'Velha':12,'Garcia':14,'Itoupava Seca':15,'Progresso':16}, etaStop:4, waTpl:{}, payNow:true, payLater:true, orderWa:'', brandOn:{visa:true,master:true,elo:true,hiper:false,amex:false}}); state.sheet = null; state.waSent = {}; ITEMS.forEach(normCombo); state.plan = {f:{mesa:true, sched:true, roleta:true, promos:true, notes:true,dash:true}}; state.pay = ''; state.payWhen = ''; state.seenNew = {}; state.seenReady = {}; state.sfilter = 'ped'; state.orders.forEach(o => { if(o.type==='Mesa' && o.tablePaid===undefined) o.tablePaid = !o.mine; }); state.added = null;
 state.orders.forEach(o => { if(o.paid===undefined) o.paid = o.pay==='Pix'; });
 state.pos = {}; state.promo2 = {on:false, tag:'Promoção', title:'Combo da semana', btn:'Pedir agora', photo:''};
 /* ---------- render ---------- */
@@ -1828,8 +1856,8 @@ document.addEventListener('click', e => {
   if(a==='iphotodel'){ delete IT(d.id).photo; render(); return; }
   if(a==='shopphotodel'){ if(d.k==='banner') state.banner.photo = ''; else state.shop[d.k] = ''; render(); return; }
   if(a==='rlogout'){ delete API.tok[d.role]; API.saveTok(); state.view = 'client'; state.screen = 'home'; state.sess[d.role] = null; state.rf = {user:'', pass:'', err:''}; state.comanda = null; render(); return; }
-  if(a==='mgo'){ const me = memberOf('motoboy'); if(!me) return; routeOf(me.id).map(byId).filter(o=>o.status===2).forEach(advance); render(); return; }
-  if(a==='mstep'){ const me = memberOf('motoboy'), o = byId(+d.id); if(!me || !o || o.moto!==me.id || o.status<2 || o.status>=4) return; advance(o); render(); return; }
+  if(a==='mgo'){ const me = memberOf('motoboy'); if(!me) return; { const dep = routeOf(me.id).map(byId).filter(o=>o.status===2); dep.forEach(advance); etaStamp(me.id, dep); } render(); return; }
+  if(a==='mstep'){ const me = memberOf('motoboy'), o = byId(+d.id); if(!me || !o || o.moto!==me.id || o.status<2 || o.status>=4) return; const was = o.status; advance(o); if(was===2) etaStamp(me.id, [o]); render(); return; }
   if(a==='mup' || a==='mdown'){ const me = memberOf('motoboy'); if(!me) return; const r = routeOf(me.id), i = r.indexOf(+d.id), j = a==='mup' ? i-1 : i+1; if(i<0 || j<0 || j>=r.length) return; [r[i], r[j]] = [r[j], r[i]]; state.manual[me.id] = true; render(); return; }
   if(a==='mauto'){ const me = memberOf('motoboy'); if(!me) return; delete state.manual[me.id]; state.routes[me.id] = autoRoute(routeOf(me.id)); render(); return; }
   if(a==='tadd'){ const n = ++teamSeq; state.team.push({id:'t'+n, role:d.k, name:d.k==='motoboy'?'Novo motoboy':'Novo atendente', user:(d.k==='motoboy'?'moto':'atend')+n, pass:'mudar'+n+'123'}); render(); return; }
@@ -1841,6 +1869,7 @@ document.addEventListener('click', e => {
   if(a==='clconfirm'){ const [pa] = perRange(); state.closedDays[pa] = true; render(); return; }
   if(a==='autoclose'){ state.autoClose = !state.autoClose; render(); return; }
   if(a==='closing'){ state.closing = true; state.clprinted = false; render(); return; }
+  if(a==='wasent'){ state.waSent = state.waSent || {}; const wo = byId(+d.id); if(wo) state.waSent[wo.id+':'+wo.status] = 1; setTimeout(render, 500); return; }
   if(a==='report'){ state.rep = true; render(); return; }
   if(a==='repclose'){ state.rep = false; render(); return; }
   if(a==='repprint'){ reportPrint(); return; }
@@ -1900,6 +1929,9 @@ document.addEventListener('change', e => {
   if(k==='price'){ IT(el.dataset.id).price = Math.max(0, parseFloat(el.value)||0); render(); }
   if(k==='tier'){ TIER[el.dataset.t][el.dataset.s] = Math.max(0, parseFloat(el.value)||0); render(); }
   if(k==='auto'){ state.auto = el.checked; }
+  if(k==='etamin'){ state.conf.eta = state.conf.eta || {}; state.conf.eta[el.dataset.k] = Math.max(1, parseInt(el.value)||15); render(); }
+  if(k==='etastop'){ state.conf.etaStop = Math.max(0, parseInt(el.value)||0); render(); }
+  if(k==='watpl'){ state.conf.waTpl = state.conf.waTpl || {}; state.conf.waTpl[el.dataset.k] = el.value.trim() || WA_DEF[el.dataset.k]; render(); }
   if(k==='cnocep'){ const c = state.cust; c.nocep = el.checked; if(el.checked){ c.cep = ''; c.cepMsg = ''; } render(); }
   if(k==='afnocep'){ const f = state.cust.form; f.nocep = el.checked; if(el.checked){ f.cep = ''; f.cepMsg = ''; } render(); }
   if(k==='rmin'){ state.roleta.min = Math.max(0, parseFloat(el.value)||0); render(); }
@@ -2048,7 +2080,7 @@ setInterval(() => {
 
 /* ---------- servidor ---------- */
 const CFG_KEYS = ['shop','banner','promo2','buildcard','hours','team','conf','roleta','plan','tables','promos','pos','notes','closedDays','autoClose','nseq'];
-const PATCH_KEYS = ['status','log','moto','paid','tablePaid'];
+const PATCH_KEYS = ['status','log','moto','paid','tablePaid','etaAt','etaMin'];
 Object.assign(API, {
   async call(method, path, data, tokenRole){
     const h = {'content-type':'application/json'}, t = tokenRole ? API.tok[tokenRole] : (API.tok.owner || API.tok.atendente || API.tok.motoboy);
@@ -2137,7 +2169,7 @@ Object.assign(API, {
     API.cv = j.cv;
     if(j.orders && j.orders.length){ if(API.applyOrders(j.orders, !API.first)) changed = true; }
     API.ov = j.ov; API.first = false;
-    (j.my||[]).forEach(m => { const o = state.orders.find(x=>x.id===m.id); if(o && !API.pend[m.id]){ const b = JSON.stringify(PATCH_KEYS.map(k=>o[k])); Object.assign(o, {status:m.status, log:m.log, moto:m.moto, paid:m.paid, tablePaid:m.tablePaid}); if(b!==JSON.stringify(PATCH_KEYS.map(k=>o[k]))) changed = true; } });
+    (j.my||[]).forEach(m => { const o = state.orders.find(x=>x.id===m.id); if(o && !API.pend[m.id]){ const b = JSON.stringify(PATCH_KEYS.map(k=>o[k])); Object.assign(o, {status:m.status, log:m.log, moto:m.moto, paid:m.paid, tablePaid:m.tablePaid, etaAt:m.etaAt, etaMin:m.etaMin}); if(b!==JSON.stringify(PATCH_KEYS.map(k=>o[k]))) changed = true; } });
     return changed;
   },
   after(){
