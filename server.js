@@ -58,7 +58,7 @@ function body(req, limit = 40e6) {
 }
 const send = (res, code, obj) => { const b = JSON.stringify(obj); res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(b); };
 const rowOrder = r => { const o = JSON.parse(r.json); o.id = r.id; return o; };
-const PATCHABLE = ['status', 'log', 'moto', 'paid', 'tablePaid'];
+const PATCHABLE = ['status', 'log', 'moto', 'paid', 'tablePaid', 'etaAt', 'etaMin'];
 
 async function api(req, res, url) {
   const ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
@@ -139,7 +139,7 @@ async function api(req, res, url) {
       out.orders = rows.map(rowOrder);
     }
     const mine = String(q.get('mine') || '').split(',').filter(Boolean).slice(0, 20), my = [];
-    for (const it of mine) { const [i, k] = it.split(':'), r = db.prepare('SELECT * FROM orders WHERE id=?').get(+i); if (r && r.secret === k) { const o = rowOrder(r); my.push({ id: o.id, status: o.status, log: o.log, moto: o.moto, paid: o.paid, tablePaid: o.tablePaid }); } }
+    for (const it of mine) { const [i, k] = it.split(':'), r = db.prepare('SELECT * FROM orders WHERE id=?').get(+i); if (r && r.secret === k) { const o = rowOrder(r); my.push({ id: o.id, status: o.status, log: o.log, moto: o.moto, paid: o.paid, tablePaid: o.tablePaid, etaAt: o.etaAt, etaMin: o.etaMin }); } }
     if (my.length) out.my = my;
     return send(res, 200, out);
   }
