@@ -341,7 +341,7 @@ html.hasbg .app>.top,html.hasbg .viewbar{color:var(--ink)}
 <script>
 const $ = s => document.querySelector(s);
 const money = v => 'R$ ' + v.toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+,)/g, '.');
-const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let uid = 0;
 
 /* ---------- dados ---------- */
@@ -423,6 +423,20 @@ let sizeSeq = 0, itemSeq = 0;
 const F = id => FLAVORS.find(f => f.id === id);
 const CATLABEL = {Pizzas:'Monte sua pizza'}; const catLabel = c => CATLABEL[c] || c;
 const IT = id => ITEMS.find(i => i.id === id);
+const OKTAG = ['svg','g','path','circle','ellipse','rect','polygon','polyline','line','defs','clippath','lineargradient','radialgradient','stop','text','tspan','title','pattern','mask'];
+function safeArt(s){
+  s = String(s||''); if(s.length>80000 || !/^\s*<svg[\s>]/i.test(s)) return '';
+  for(const t of (s.match(/<\/?[a-zA-Z][^\s>\/]*/g)||[])) if(!OKTAG.includes(t.replace(/^<\/?/,'').toLowerCase())) return '';
+  if(/[\s"'\/]on[a-z]+\s*=/i.test(s) || /javascript:|data:|<!|&#|xlink:|\bhref\s*=|@import|expression\s*\(/i.test(s)) return '';
+  return s;
+}
+function priceDesc(p){
+  if(!p || p.t!=='p' || !SIZES[p.size] || !BORDAS.some(x=>x.id===p.border)) return null;
+  const fl = (p.fl||[]).map(F); if(!fl.length || fl.some(f=>!f || f.del)) return null;
+  const pr = fl.map(f=>TIER[f.tier] && TIER[f.tier][p.size]); if(pr.some(v=>typeof v!=='number')) return null;
+  const base = state.conf.rule==='avg' ? Math.round(pr.reduce((x,y)=>x+y,0)/pr.length*100)/100 : Math.max(...pr);
+  return base + BORDAS.find(x=>x.id===p.border).p;
+}
 const nowStr = () => new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
 const DIAS = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
 function prizeLabel(p){ return p.kind==='flat' ? 'R$ '+p.value+' de desconto' : p.kind==='pct' ? p.value+'% de desconto' : ''; }
@@ -1397,12 +1411,12 @@ function screenTrack(){
   if(!o) return `<div class="head"><button class="back" data-act="go" data-to="menu">‹</button><h1>Acompanhar</h1></div><div class="card sum">Você ainda não fez um pedido.</div>`;
   const s = o.status, pct = [8,30,55,82,100][s];
   let h = `<div class="head"><button class="back" data-act="go" data-to="menu" aria-label="Voltar">‹</button><div><h1>Pedido #${o.id}</h1>${openLine()}</div></div>`;
-  h += `<div class="card eta">${o.art?`<div class="${s===1?'spin':''}" style="width:76px;flex:none">${o.art}</div>`:''}<div style="flex:1;min-width:0"><small class="note">${s===4?'Pedido finalizado':(etaText(o)==='Chegando'?'O motoboy está':'Chega em cerca de')}</small><br><strong class="num">${s===4?'Entregue':etaText(o)}</strong><div class="road"><i style="width:${pct}%"></i></div></div></div>`;
+  h += `<div class="card eta">${safeArt(o.art)?`<div class="${s===1?'spin':''}" style="width:76px;flex:none">${safeArt(o.art)}</div>`:''}<div style="flex:1;min-width:0"><small class="note">${s===4?'Pedido finalizado':(etaText(o)==='Chegando'?'O motoboy está':'Chega em cerca de')}</small><br><strong class="num">${s===4?'Entregue':etaText(o)}</strong><div class="road"><i style="width:${pct}%"></i></div></div></div>`;
   h += `<ul class="card steps">${stepsFor(o).map((st,i)=>{
     const lg = o.log.find(l=>l.s===i);
-    return `<li class="${i<s?'done':i===s?'now':''}"><i></i><div>${st.t}<small>${st.d}</small></div><span class="note num">${lg?lg.time:''}</span></li>`;
+    return `<li class="${i<s?'done':i===s?'now':''}"><i></i><div>${st.t}<small>${st.d}</small></div><span class="note num">${lg?esc(lg.time):''}</span></li>`;
   }).join('')}</ul>`;
-  if(o.type!=='Mesa') h += `<div class="wa"><h3>Mensagens enviadas ao seu WhatsApp</h3>${o.log.filter(l=>l.s>0).map(l=>`<div class="bub">${esc(wa(o,l.s))}<time>${l.time}</time></div>`).join('') || '<div class="note">Assim que a pizzaria confirmar, a primeira mensagem aparece aqui.</div>'}</div>`;
+  if(o.type!=='Mesa') h += `<div class="wa"><h3>Mensagens enviadas ao seu WhatsApp</h3>${o.log.filter(l=>l.s>0).map(l=>`<div class="bub">${esc(wa(o,l.s))}<time>${esc(l.time)}</time></div>`).join('') || '<div class="note">Assim que a pizzaria confirmar, a primeira mensagem aparece aqui.</div>'}</div>`;
   { const wl = o.mine && o.type!=='Mesa' ? orderWaLink(o) : ''; if(wl) h += `<div class="card split" style="border:2px solid var(--basil)"><b>Último passo: avise a pizzaria</b><span class="note">Toque no botão para enviar o seu pedido pelo WhatsApp da pizzaria. Ele já vai escrito.</span><a class="btn" style="text-decoration:none" href="${wl}" target="_blank" rel="noopener">Enviar pedido pelo WhatsApp</a></div>`; }
   if(o.type!=='Mesa') h += `<div class="card split"><b>${o.paid?'Pagamento confirmado':'Pagamento '+(o.type==='Retirada'?'na retirada':'na entrega')}</b><span class="note">${o.paid?'Pago pelo aplicativo ('+esc(o.pay)+'). Nada a pagar na hora.':'Você paga '+(o.type==='Retirada'?'no balcão':'ao entregador')+' em '+esc(o.pay)+'.'}</span></div>`;
   h += `<div class="row"><button class="btn ghost" data-act="go" data-to="menu">Voltar ao cardápio</button></div>`;
@@ -1611,6 +1625,7 @@ function screenOwner(){
     h += `<section class="osec"><h3>Desconto por forma de pagamento</h3><p>${feat('roleta')?'Soma com o prêmio da roleta e v':'V'}ale sobre o valor dos itens.</p>${['Pix','Dinheiro','Cartão'].map(k=>`<div class="orow"><b>${k}</b><span class="cur pc" style="width:110px"><input class="field" type="number" min="0" max="50" step="1" value="${cf.disc[k]}" data-bind="cdisc" data-k="${k}" aria-label="Desconto no ${k}"></span></div>`).join('')}</section>`;
     h += `<section class="osec"><h3>Taxa de entrega por bairro</h3>${Object.entries(BAIRROS).map(([k,v])=>`<div class="orow"><b>${esc(k)}</b><span class="cur" style="width:110px"><input class="field" type="number" min="0" step="0.5" value="${v}" data-bind="fee" data-k="${esc(k)}" aria-label="Taxa de entrega para ${esc(k)}"></span></div>`).join('')}</section>`;
     h += `<section class="osec"><h3>Tempo de entrega (estimativa)</h3><p>Quantos minutos o motoboy leva da pizzaria até cada bairro. Quando ele toca em "Saí para entrega", o app calcula o tempo de cada cliente pela ordem da rota e mostra a contagem regressiva no acompanhamento do pedido. É uma estimativa, não usa GPS nem trânsito.</p>${Object.keys(BAIRROS).map(k=>`<div class="orow"><b>${esc(k)}</b><span class="cur" style="width:110px"><input class="field" type="number" min="1" max="120" step="1" value="${etaOf(k)}" data-bind="etamin" data-k="${esc(k)}" aria-label="Minutos até ${esc(k)}"></span></div>`).join('')}<div class="orow"><b>Minutos a mais por parada na rota</b><span class="cur" style="width:110px"><input class="field" type="number" min="0" max="30" step="1" value="${state.conf.etaStop==null?4:state.conf.etaStop}" data-bind="etastop" aria-label="Minutos a mais por parada na rota"></span></div></section><section class="osec"><h3>Avisos ao cliente pelo WhatsApp</h3><p>O atendente e o motoboy têm um botão "Avisar" em cada pedido. Ele abre o WhatsApp já com a mensagem da etapa e o número do cliente, e basta tocar em enviar. Você pode mudar os textos abaixo. Use {nome}, {pedido}, {loja}, {tempo} e {hora}.</p>${WA_KEYS.map(([k,l])=>`<div class="ofl"><b>${l}</b><textarea class="field" rows="3" maxlength="300" data-bind="watpl" data-k="${k}" aria-label="Mensagem: ${l}">${esc(tplOf(k))}</textarea></div>`).join('')}</section>`;
+    h += `<section class="osec"><h3>Cópia de segurança (backup)</h3><p>Baixe uma cópia de todos os pedidos e configurações e guarde em lugar seguro: ela contém dados dos seus clientes. Baixe de vez em quando, principalmente antes de mudanças. O servidor também guarda uma cópia por dia, dos últimos 7 dias.</p><button class="btn" data-act="backup">Baixar backup agora</button></section>`;
     h += `<section class="osec"><h3>Receber pedidos no WhatsApp</h3><p>Com o número preenchido, o cliente vê, depois de enviar o pedido, o botão "Enviar pedido pelo WhatsApp" com tudo já escrito. É um jeito de testar com gente de verdade sem servidor. No app de verdade o pedido cai direto no painel.</p><div class="ofl"><b>WhatsApp da pizzaria</b><input class="field" type="tel" inputmode="tel" data-bind="orderwa" placeholder="(47) 99999-0000" value="${esc(cf.orderWa||'')}" aria-label="WhatsApp que recebe os pedidos"></div></section>`;
   } else if(state.ownerTab==='Roleta'){
     const r = state.roleta, ed = r.editDay, list = editList(), hasOv = ed!=='def' && !!list;
@@ -1726,7 +1741,7 @@ document.addEventListener('click', e => {
     const it = IT(d.id); if(!it.on || !canOrder()) return;
     if(it.combo){ state.b = newCB(it.id); go('builder'); return; }
     if(it.baby){ state.b = newB('B', [], null); go('builder'); return; }
-    addToCart({key:it.id, name:it.name, detail:'', unit:it.price, cat:it.cat, svg:art(it)}); state.added = it.name; render(); return;
+    addToCart({key:it.id, name:it.name, detail:'', unit:it.price, cat:it.cat, svg:art(it), p:{t:'i', id:it.id}}); state.added = it.name; render(); return;
   }
   if(a==='size'){ if(!isOn(SIZES[d.k])) return; const b = state.b; if(b.size!==d.k){ b.size = d.k; b.fl = []; } render(); return; }
   if(a==='fplus'){
@@ -1756,7 +1771,7 @@ document.addEventListener('click', e => {
       const lines = b.parts.map((p,i)=>['Pizza '+(i+1)+' · '+SIZES[p.size].name, flText(p.fl)+(BORDAS.find(x=>x.id===p.border).p?' · borda '+BORDAS.find(x=>x.id===p.border).name:'')]);
       if(pk) lines.push(['Bebida', b.drink]);
       const dt = lines.map(l=>l[0]+': '+l[1]).join(' | ');
-      addToCart({key:[it.name, b.parts.map(p=>p.fl.join(',')+'/'+p.border).join(';'), b.drink].join('|'), name:it.name, detail:dt, lines, unit:comboPrice(b), cat:'Combos', svg:pizzaSVG(b.parts[0].fl.map(F)), a:b.parts[0].fl[0], b:b.parts[0].fl[b.parts[0].fl.length>1?1:0]});
+      addToCart({key:[it.name, b.parts.map(p=>p.fl.join(',')+'/'+p.border).join(';'), b.drink].join('|'), name:it.name, detail:dt, lines, unit:comboPrice(b), cat:'Combos', p:{t:'c', id:it.id, parts:b.parts.map(x=>({fl:x.fl.slice(), border:x.border}))}, svg:pizzaSVG(b.parts[0].fl.map(F)), a:b.parts[0].fl[0], b:b.parts[0].fl[b.parts[0].fl.length>1?1:0]});
       state.screen = 'menu'; state.added = it.name; render(); return;
     }
     if(!b.fl.length) return;
@@ -1764,13 +1779,14 @@ document.addEventListener('click', e => {
     const nm = `Pizza ${SIZES[b.size].name}${gs.length===1?' · '+F(gs[0].f).name:' '+gs.length+' sabores'}`;
     const dt = (gs.length===1 ? F(gs[0].f).name : gs.map(g=>F(g.f).name+(g.c>1?' ('+g.c+' fatias)':'')).join(' / ')) + (bo.p ? ' · borda '+bo.name : '');
     const lines = [['Tamanho', SIZES[b.size].name+(SIZES[b.size].info?' · '+SIZES[b.size].info:'')], ['Sabores', flText(b.fl)]]; if(bo.p) lines.push(['Borda', bo.name]);
-    addToCart({key:[nm,b.fl.join(','),b.border].join('|'), name:nm, detail:dt, lines, unit:bPrice(), cat:'Pizzas', svg:pizzaSVG(fls), a:b.fl[0], b:b.fl[b.fl.length>1?1:0]});
+    addToCart({key:[nm,b.fl.join(','),b.border].join('|'), name:nm, detail:dt, lines, unit:bPrice(), cat:'Pizzas', p:{t:'p', size:b.size, fl:b.fl.slice(), border:b.border}, svg:pizzaSVG(fls), a:b.fl[0], b:b.fl[b.fl.length>1?1:0]});
     state.screen = 'menu'; state.added = nm; render(); return;
   }
   if(a==='addmore'){ state.added = null; render(); return; }
   if(a==='addfinish'){ state.added = null; go('cart'); window.scrollTo(0,0); return; }
   if(a==='reorder'){ if(!canOrder()) return; const l = state.last, fa = F(l.a), fb = F(l.b);
-    addToCart({key:'last', name:'Pizza '+l.name, detail:l.detail, unit:l.unit, cat:'Pizzas', svg:pizzaSVG(fa,fb), a:l.a, b:l.b}); go('cart'); return; }
+    const pd = {t:'p', size:l.size, fl:[l.a,l.b], border:l.border}, pu = priceDesc(pd); if(pu===null){ flash('Esse pedido anterior não está mais no cardápio.', 4000); return; }
+    addToCart({key:'last', p:pd, name:'Pizza '+l.name, detail:l.detail, unit:pu, cat:'Pizzas', svg:pizzaSVG(fa,fb), a:l.a, b:l.b}); go('cart'); return; }
   if(a==='plus'){ state.cart[+d.i].qty++; render(); return; }
   if(a==='minus'){ const i = state.cart[+d.i]; i.qty--; if(i.qty<=0) state.cart.splice(+d.i,1); render(); return; }
   if(a==='pay'){ state.pay = d.p; if(d.p==='Dinheiro') state.payWhen = 'later'; else if(!payLaterOk()) state.payWhen = 'now'; else if(!state.conf.payNow) state.payWhen = 'later'; else if(state.payWhen==='') state.payWhen = ''; render(); return; }
@@ -1791,7 +1807,7 @@ document.addEventListener('click', e => {
     if(bad){ flash(bad, 5500); const c0 = state.cust; const id = state.mode==='Mesa' ? 'troco' : (c0.name.trim().length<2 ? 'cname' : (c0.phone.replace(/\D/g,'').length<10 ? 'cphone' : (state.mode==='Entrega' && addrCheck() ? addrCheck().id : 'troco'))); const f0 = document.getElementById(id); if(f0){ f0.scrollIntoView({block:'center',behavior:'smooth'}); f0.focus({preventScroll:true}); f0.classList.add('bad'); setTimeout(()=>f0.classList.remove('bad'),4000); } return; }
     const firstP = state.cart.find(i=>i.a);
     const sum = state.cart.map(i=>(i.qty>1?i.qty+'× ':'')+i.name+(i.detail?': '+i.detail:'')).join(', ');
-    const o = {id:1043+state.orders.filter(x=>x.mine).length, mine:true, who:state.mode==='Mesa'?('Mesa '+state.table+(state.cust.name.trim()?' · '+state.cust.name.trim():'')):state.cust.name.trim(), table:state.mode==='Mesa'?state.table:0, phone:state.cust.phone.trim(), promoOk:state.cust.promoApp||state.cust.promoWa, sum, items:state.cart.map(i=>({qty:i.qty,name:i.name,detail:i.detail||'',unit:i.unit,cat:i.cat||'Pizzas'})), addr:state.mode==='Entrega'?deliveryInfo().addr:'', comp:state.mode==='Entrega'?deliveryInfo().comp:'', cep:state.mode==='Entrega'?deliveryInfo().cep:'', moto:'', sub:t.sub, fee:t.fee, disc:t.disc, payDisc:t.payDisc, obs:state.obs.trim(), time:nowStr(), total:t.total, pay:state.mode==='Mesa'?'No caixa':state.pay, paid:state.mode!=='Mesa' && state.payWhen==='now', type:state.mode, bairro:state.mode==='Entrega'?state.bairro:'', troco:ti.tv, change:ti.change, status:0, log:[{s:0,time:nowStr()}], date:todayISO(), sched:schedText(), art:firstP?firstP.svg:art(ITEMS[0])};
+    const o = {id:1043+state.orders.filter(x=>x.mine).length, mine:true, who:state.mode==='Mesa'?('Mesa '+state.table+(state.cust.name.trim()?' · '+state.cust.name.trim():'')):state.cust.name.trim(), table:state.mode==='Mesa'?state.table:0, phone:state.cust.phone.trim(), promoOk:state.cust.promoApp||state.cust.promoWa, sum, items:state.cart.map(i=>({qty:i.qty,name:i.name,detail:i.detail||'',unit:i.unit,cat:i.cat||'Pizzas',p:i.p})), addr:state.mode==='Entrega'?deliveryInfo().addr:'', comp:state.mode==='Entrega'?deliveryInfo().comp:'', cep:state.mode==='Entrega'?deliveryInfo().cep:'', moto:'', sub:t.sub, fee:t.fee, disc:t.disc, payDisc:t.payDisc, obs:state.obs.trim(), time:nowStr(), total:t.total, pay:state.mode==='Mesa'?'No caixa':state.pay, paid:state.mode!=='Mesa' && state.payWhen==='now', type:state.mode, bairro:state.mode==='Entrega'?state.bairro:'', troco:ti.tv, change:ti.change, status:0, log:[{s:0,time:nowStr()}], date:todayISO(), sched:schedText(), art:firstP?firstP.svg:art(ITEMS[0])};
     const _cb = state.cart.slice(); state.orders.push(o); if(API.on) o.id = -(Date.now()%1e9); else state.newOrd.push(o.id); state.my = o; API.create(o, _cb); state.sched = {on:false,day:0,time:''}; state.cart = []; state.coupon = null; state.spun = false; state.troco = ''; state.obs = ''; state.pay = ''; state.payWhen = '';
     go('track'); return;
   }
@@ -1870,6 +1886,7 @@ document.addEventListener('click', e => {
   if(a==='autoclose'){ state.autoClose = !state.autoClose; render(); return; }
   if(a==='closing'){ state.closing = true; state.clprinted = false; render(); return; }
   if(a==='wasent'){ state.waSent = state.waSent || {}; const wo = byId(+d.id); if(wo) state.waSent[wo.id+':'+wo.status] = 1; setTimeout(render, 500); return; }
+  if(a==='backup'){ API.backup(); return; }
   if(a==='report'){ state.rep = true; render(); return; }
   if(a==='repclose'){ state.rep = false; render(); return; }
   if(a==='repprint'){ reportPrint(); return; }
@@ -2107,6 +2124,15 @@ Object.assign(API, {
     composeAddr();
     API.lastCfg = API.snapCfg();
   },
+  async backup(){
+    try {
+      const r = await fetch('/api/backup', {headers:{authorization:'Bearer '+API.tok.owner}, cache:'no-store'});
+      if(!r.ok){ let j = {}; try { j = await r.json(); } catch(e){} throw new Error(j.error || ('Erro '+r.status)); }
+      const url = URL.createObjectURL(await r.blob()), a = document.createElement('a');
+      a.href = url; a.download = 'pizzaria-backup-'+todayISO()+'.db'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+      flash('Backup baixado. Guarde em lugar seguro.', 4000);
+    } catch(e){ flash('Não consegui baixar o backup: '+e.message, 5000); }
+  },
   busy(){ const a = document.activeElement; return !!(a && /INPUT|SELECT|TEXTAREA/.test(a.tagName)); },
   async create(o, cartBackup){
     if(!API.on) return;
@@ -2126,7 +2152,7 @@ Object.assign(API, {
     const a = state.auth, l = state.lf; a.err = '';
     const first = !API.hasOwner;
     if(!/^\S+@\S+\.\S+$/.test(em)) a.err = 'Digite um e-mail válido.';
-    else if(l.pass.length<6) a.err = 'A senha precisa ter pelo menos 6 caracteres.';
+    else if(l.pass.length<(first?8:6)) a.err = 'A senha precisa ter pelo menos '+(first?8:6)+' caracteres.';
     else if(first && l.pass!==l.pass2) a.err = 'As duas senhas precisam ser iguais.';
     else if(first && !String(l.code||'').trim()) a.err = 'Digite o código de instalação.';
     if(a.err){ render(); return; }
